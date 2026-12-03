@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Lyrics button</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .b {
+    position: absolute; width: 66px; height: 66px; left: 50%; top: 50vw;   /* center of the top square */
+    margin: -33px 0 0 -33px; box-sizing: border-box;
+    border-radius: 50%; overflow: hidden;
+    border: 3px solid #8a8a8a;
+    box-shadow: 0 3px 10px rgba(0,0,0,.45);
+    background: #222; cursor: pointer;
+    transition: border-color .3s, transform .15s;
+  }
+  .b:hover { transform: scale(1.06); }
+  .b.on { border-color: var(--on, #1ed760); }      /* lyrics window is showing: uses the spike color */
+  .b img {
+    width: 100%; height: 100%; object-fit: cover;
+    pointer-events: none; -webkit-user-drag: none;
+  }
+  .b.spin img { animation: spin 8s linear infinite; }   /* music is playing */
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ⏮ ⏯ ⏭ under the cat: fade in on hover */
+  .ctrls {
+    position: absolute; left: 50%; top: calc(50vw + 40px); transform: translateX(-50%);
+    display: flex; gap: 6px; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .ctrls.show { opacity: 1; pointer-events: auto; }
+  /* plain glowing icons in the cat's ring color (no background) */
+  .ctrls button {
+    width: 26px; height: 26px; border: 0; padding: 0; background: none; cursor: pointer;
+    color: var(--on, #1ed760);
+    filter: drop-shadow(0 0 3px var(--on, #1ed760)) drop-shadow(0 0 1px rgba(0,0,0,.9));
+    transition: transform .12s, filter .12s;
+  }
+  .ctrls button svg { width: 18px; height: 18px; display: block; margin: auto; fill: currentColor; }
+  .ctrls button[data-c=playpause] svg { width: 22px; height: 22px; }
+  .ctrls button:hover {
+    transform: scale(1.18);
+    filter: drop-shadow(0 0 6px var(--on, #1ed760)) drop-shadow(0 0 2px var(--on, #1ed760)) drop-shadow(0 0 1px rgba(0,0,0,.9));
+  }
+  .ctrls button:active { transform: scale(.92); }
+  .ctrls.nosong button { opacity: .4; pointer-events: none; }
+</style>
+</head>
+<body>
+  <canvas id="ring"></canvas>
+  <div class="ctrls" id="ctrls">
+    <button data-c="prev" title="Previous"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="3" height="14" rx="1"/><path d="M20 5.5v13a1 1 0 0 1-1.5.86L8.6 13.2a1.4 1.4 0 0 1 0-2.4l9.9-6.16A1 1 0 0 1 20 5.5z"/></svg></button>
+    <button data-c="playpause" id="pp" title="Play/Pause"></button>
+    <button data-c="next" title="Next"><svg viewBox="0 0 24 24"><rect x="17" y="5" width="3" height="14" rx="1"/><path d="M4 5.5v13a1 1 0 0 0 1.5.86l9.9-6.16a1.4 1.4 0 0 0 0-2.4L5.5 4.64A1 1 0 0 0 4 5.5z"/></svg></button>
+  </div>
+  <div class="b" id="b" title="Click: show/hide lyrics · Drag: move · Right-click: menu">
+    <img src="cat.png" alt="" draggable="false">
+  </div>
+<script>
+  const api = window.lyricsApi;
+  const b = document.getElementById('b');
+
+  // ---------------- click / drag / right-click ----------------
+  let down = null, moved = false;
+  b.addEventListener('mouseenter', () => api.bubbleHit(true));
+  b.addEventListener('mouseleave', () => { if (!down) api.bubbleHit(false); });
+  b.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    down = { x: e.screenX, y: e.screenY };
+    moved = false;
+    api.bubbleDragStart();
+    if (needGesture) startAudio();      // some PCs only allow sound capture after a click
+  });
+  window.addEventListener('mousemove', e => {
+    if (!down) return;
+    const dx = e.screenX - down.x, dy = e.screenY - down.y;
+    if (!moved && Math.hypot(dx, dy) < 4) return;   // tiny wobble still counts as a click
+    moved = true;
+    api.bubbleDragMove(dx, dy);
+  });
+  window.addEventListener('mouseup', e => {
+    if (!down || e.button !== 0) return;
+    down = null;
+    if (moved) api.bubbleDragEnd(); else api.bubbleToggle();
+    if (!b.matches(':hover')) api.bubbleHit(false);
+  });
+  b.addEventListener('contextmenu', e => { e.preventDefault(); api.bubbleMenu(); });
+
+  // ---------------- ⏮ ⏯ ⏭ under the cat ----------------
+  const ctrls = document.getElementById('ctrls');
+  let hideTimer = null;
+  const showCtrls = () => { clearTimeout(hideTimer); ctrls.classList.add('show'); };
+  const hideCtrlsSoon = () => { clearTimeout(hideTimer); hideTimer = setTimeout(() => ctrls.classList.remove('show'), 700); };
+  b.addEventListener('mouseenter', showCtrls);
+  b.addEventListener('mouseleave', hideCtrlsSoon);
+  ctrls.addEventListener('mouseenter', () => { showCtrls(); api.bubbleHit(true); });
+  ctrls.addEventListener('mouseleave', () => { hideCtrlsSoon(); api.bubbleHit(false); });
+  ctrls.addEventListener('click', e => {
+    const c = e.target.closest('button');
+    if (c) api.mediaCmd(c.dataset.c);
+  });
+
+  let allHidden = false, playing = false;
+  api.onBubbleState(s => {
+    allHidden = !!s.allHidden;
+    playing = !!s.playing;
+    document.getElementById('pp').innerHTML = playing
+      ? '<svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M7 4.8v14.4a1 1 0 0 0 1.53.85l11.2-7.2a1 1 0 0 0 0-1.7L8.53 3.95A1 1 0 0 0 7 4.8z"/></svg>';
+    ctrls.classList.toggle('nosong', !s.song);
+    b.classList.toggle('spin', s.playing);
+    b.classList.toggle('on', s.visible);
+  });
+
+  // ---------------- visualizer settings (sent from the lyrics window) ----------------
+  let V = { demo: false, ring: true, bars: true, ringColor: '#1ed760', ringRainbow: false, ringGain: 1, spikeLen: 36, spikeW: 2.5 };
+  api.onVizSettings(v => {
+    V = { ...V, ...v };
+    if (!V.ringRainbow) document.body.style.setProperty('--on', V.ringColor);
+    if (V.ring || V.bars) startAudio(); else stopAudio();
+  });
+
+  // ---------------- listening to the PC's sound ----------------
+  const N = 32;                 // frequency bands (bass → treble)
+  let audioCtx = null, analyser = null, stream = null, freq = null, edges = null;
+  let starting = false, needGesture = false;
+
+  async function startAudio() {
+    if (analyser || starting) return;
+    starting = true;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      stream.getVideoTracks().forEach(t => t.stop());       // we only want the sound
+      if (!stream.getAudioTracks().length) throw new Error('no audio track');
+      audioCtx = new AudioContext();
+      await audioCtx.resume();
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.78;
+      audioCtx.createMediaStreamSource(stream).connect(analyser);   // not to the speakers: no echo
+      freq = new Uint8Array(analyser.frequencyBinCount);
+      // log-spaced band edges from 40 Hz to 12 kHz
+      const binHz = audioCtx.sampleRate / analyser.fftSize;
+      edges = Array.from({ length: N + 1 }, (_, i) => Math.round(40 * Math.pow(12000 / 40, i / N) / binHz));
+      needGesture = false;
+    } catch (e) {
+      console.error('[visualizer]', e);
+      stopAudio();
+      needGesture = true;
+    }
+    starting = false;
+  }
+
+  function stopAudio() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (audioCtx) audioCtx.close();
+    stream = audioCtx = analyser = null;
+  }
+
+  const bands = new Float32Array(N);
+  function readBands() {
+    if (V.demo) {            // fake beat (~120 bpm) so settings can be previewed without music
+      const t = performance.now() / 1000;
+      const beat = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2)), 6);
+      for (let i = 0; i < N; i++) {
+        const f = i / N;
+        const wobble = 0.5 + 0.5 * Math.sin(t * 3.1 + i * 0.75) * Math.sin(t * 1.7 + i * 0.31);
+        bands[i] = Math.min(1, (1 - f) * 0.75 * beat + 0.12 + 0.45 * wobble * (0.4 + 0.6 * f));
+      }
+      return;
+    }
+    if (!analyser) { for (let i = 0; i < N; i++) bands[i] *= 0.85; return; }
+    analyser.getByteFrequencyData(freq);
+    for (let i = 0; i < N; i++) {
+      const lo = edges[i], hi = Math.max(edges[i + 1], lo + 1);
+      let sum = 0;
+      for (let k = lo; k < hi; k++) sum += freq[k] || 0;
+      const raw = sum / (hi - lo) / 255;
+      bands[i] = Math.min(1, Math.pow(raw, 1.6) * 1.35);   // strength is applied by each display
+    }
+  }
+
+  // ---------------- drawing the spike ring ----------------
+  const cv = document.getElementById('ring'), g = cv.getContext('2d');
+  function fit() {
+    const r = devicePixelRatio || 1;
+    cv.width = innerWidth * r; cv.height = innerHeight * r;
+    g.setTransform(r, 0, 0, r, 0, 0);
+  }
+  fit(); addEventListener('resize', fit);
+
+  function drawRing() {
+    const w = innerWidth, h = innerHeight, cx = w / 2, cy = w / 2;
+    g.clearRect(0, 0, w, h);
+    if (!V.ring || allHidden) return;
+    const r0 = 37, maxLen = Math.min(V.spikeLen, cx - r0 - 3), spikes = N * 2;
+    g.lineCap = 'round';
+    g.lineWidth = V.spikeW || 2.5;
+    const t = performance.now() / 40;
+    for (let j = 0; j < spikes; j++) {
+      const v = Math.min(1, bands[j < N ? j : spikes - 1 - j] * V.ringGain);   // mirrored: bass at the top
+      if (v < 0.02) continue;
+      const a = -Math.PI / 2 + (j / spikes) * Math.PI * 2;
+      const len = 2 + v * maxLen;
+      const color = V.ringRainbow ? `hsl(${(j / spikes) * 360 + t}, 95%, 62%)` : V.ringColor;
+      g.strokeStyle = color;
+      g.shadowColor = color;
+      g.shadowBlur = V.glow === false ? 0 : 6;   // glow is the expensive part
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      g.lineTo(cx + Math.cos(a) * (r0 + len), cy + Math.sin(a) * (r0 + len));
+      g.stroke();
+    }
+  }
+
+  // Draws at the chosen frame rate, and goes idle when there's nothing to show:
+  // music paused/stopped, everything hidden, or both visualizers off.
+  let last = 0, idleSince = 0, cleared = false, startTimer = null;
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (now - last < 1000 / (V.fps || 30) - 2) return;
+    last = now;
+    const active = V.demo || (playing && !allHidden && (V.ring || V.bars));
+    if (!active) {
+      if (!idleSince) idleSince = now;
+      // stop listening only after a while: 2 min if music is still playing (just hidden), 10 s if paused.
+      // Restarting the capture is heavy, so quick hide/show should find it still running.
+      if (analyser && now - idleSince > (playing ? 120000 : 10000)) stopAudio();
+      if (!cleared) {
+        bands.fill(0);
+        g.clearRect(0, 0, innerWidth, innerHeight);
+        if (V.bars) api.vizData(new Array(N).fill(0));
+        cleared = true;
+      }
+      return;
+    }
+    idleSince = 0; cleared = false;
+    // music is back / shown again: (re)start listening – but after the fade-in, not during it
+    if (!V.demo && !analyser && !starting && !needGesture && !startTimer) {
+      startTimer = setTimeout(() => { startTimer = null; if (!analyser) startAudio(); }, 450);
+    }
+    if (V.ringRainbow) document.body.style.setProperty('--on', `hsl(${now / 40 % 360}, 95%, 62%)`);
+    readBands();
+    drawRing();
+    if (V.bars && !allHidden) api.vizData(Array.from(bands, x => Math.round(x * 255)));
+  }
+  requestAnimationFrame(loop);
+</script>
+</body>
+</html>

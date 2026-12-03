@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Visualizer bars</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  body {
+    -webkit-app-region: drag;          /* drag anywhere to move; drag the edges to resize */
+    border-radius: 10px; box-sizing: border-box; border: 1px dashed transparent;
+    transition: background .2s, border-color .2s;
+  }
+  body:hover:not(.locked) { background: rgba(10, 10, 10, .45); border-color: rgba(255,255,255,.35); }
+  canvas { position: absolute; left: 6px; right: 6px; top: 6px; bottom: 6px; width: calc(100% - 12px); height: calc(100% - 12px); }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+<script>
+  const api = window.lyricsApi;
+  let V = { barColor: '#1ed760', barRainbow: false, barGain: 1, barN: 32, barGap: 3, barRound: true, barMirror: false, barDir: 'up' };
+  api.onVizSettings(v => { V = { ...V, ...v }; });
+  api.onLock(isLocked => document.body.classList.toggle('locked', isLocked));
+  if (api.onShown) api.onShown(() => { vals.fill(0); g.clearRect(0, 0, cv.width, cv.height); });   // no stale bars
+
+  let viz = null, vizAt = 0;
+  api.onVizData(a => { viz = a; vizAt = performance.now(); });
+
+  const cv = document.getElementById('c'), g = cv.getContext('2d');
+  const vals = new Float32Array(32);
+
+  let last = 0, idle = false;
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (now - last < 1000 / (V.fps || 30) - 2) return;   // chosen frame rate
+    last = now;
+    const fresh0 = viz && performance.now() - vizAt < 250;
+    if (!fresh0 && vals.every(v => v < 0.003)) {          // silent: draw once, then rest
+      if (!idle) { g.clearRect(0, 0, cv.width, cv.height); idle = true; }
+      return;
+    }
+    idle = false;
+    const r = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;
+    if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) {
+      cv.width = Math.round(w * r); cv.height = Math.round(h * r);
+    }
+    g.setTransform(r, 0, 0, r, 0, 0);
+    g.clearRect(0, 0, w, h);
+
+    const fresh = viz && performance.now() - vizAt < 250;
+    const dir = V.barDir || 'up';
+    const sideways = dir === 'left' || dir === 'right';
+    const spread = sideways ? h : w;          // the side the bars are lined up along
+    const reach = (sideways ? w : h) - 4;     // how long a bar can get
+    const n = V.barN || 32, per = 32 / n;
+    const gap = Math.min(V.barGap ?? 3, spread / n * 0.8);
+    const bw = Math.max(1, (spread - gap * (n - 1)) / n), t = performance.now() / 40;
+    g.shadowBlur = V.glow === false ? 0 : 6;
+    for (let i = 0; i < n; i++) {
+      let target = 0;
+      if (fresh) {   // fewer bars: each one follows the loudest band in its range
+        for (let k = Math.floor(i * per); k < Math.floor((i + 1) * per); k++) target = Math.max(target, (viz[k] || 0) / 255);
+      }
+      vals[i] += (Math.min(1, target * V.barGain) - vals[i]) * 0.5;
+    }
+    for (let x = 0; x < n; x++) {
+      // mirror: bass in the middle, treble on both sides
+      let i = x;
+      if (V.barMirror) { const half = n / 2; i = x < half ? Math.floor((half - 1 - x) * 2) : Math.floor((x - half) * 2 + 1); i = Math.min(n - 1, i); }
+      const len = Math.max(2, vals[i] * reach), p = x * (bw + gap);
+      let rx, ry, rw, rh;
+      if (dir === 'up')          { rx = p; ry = h - len; rw = bw; rh = len; }
+      else if (dir === 'down')   { rx = p; ry = 0; rw = bw; rh = len; }
+      else if (dir === 'center') { rx = p; ry = (h - len) / 2; rw = bw; rh = len; }
+      else if (dir === 'right')  { rx = 0; ry = p; rw = len; rh = bw; }
+      else                       { rx = w - len; ry = p; rw = len; rh = bw; }   // left
+      const c = V.barRainbow ? `hsl(${(x / n) * 360 + t}, 95%, 62%)` : V.barColor;
+      g.fillStyle = c; g.shadowColor = c;
+      g.beginPath();
+      if (V.barRound) g.roundRect(rx, ry, rw, rh, Math.min(bw / 2, 4));
+      else g.rect(rx, ry, rw, rh);
+      g.fill();
+    }
+  }
+  requestAnimationFrame(draw);
+</script>
+</body>
+</html>

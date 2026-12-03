@@ -1,0 +1,62 @@
+{
+  "name": "spotify-lyrics-overlay",
+  "version": "1.0.0",
+  "description": "Floating window that shows synced lyrics for whatever Spotify is playing (Windows & Mac).",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis",
+    "dist:mac": "electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Spotify Lyrics",
+  "author": "Pwat",
+  "build": {
+    "appId": "com.pwat.spotifylyrics",
+    "productName": "Spotify Lyrics",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lyrics.js",
+      "translate.js",
+      "index.html",
+      "bubble.html",
+      "bars.html",
+      "media.ps1",
+      "cat.png",
+      "cat.ico",
+      "package.json",
+      "icon-512.png"
+    ],
+    "asarUnpack": [
+      "media.ps1"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "cat.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Spotify Lyrics",
+      "installerIcon": "cat.ico",
+      "uninstallerIcon": "cat.ico"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "icon-512.png",
+      "category": "public.app-category.music",
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "Spotify Lyrics asks Spotify which song is playing, to show its lyrics and control playback."
+      }
+    }
+  }
+}

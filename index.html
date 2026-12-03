@@ -1,0 +1,1259 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Lyrics</title>
+<style>
+  :root {
+    --font: "Segoe UI";
+    --size: 28px; --osize: 16px; --weight: 700;
+    --fg: #ffffff; --hl: #1ed760;
+    --bg: 0; --align: center; --items: center;
+    --shadow: 0 2px 6px rgba(0,0,0,.9), 0 0 2px rgba(0,0,0,.9);
+    --fshadow: drop-shadow(0 2px 3px rgba(0,0,0,.9));
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; user-select: none; }
+  html { background: transparent; }
+  body {
+    font-family: var(--font), "Segoe UI", -apple-system, "Leelawadee UI", "Thonburi", sans-serif;
+    color: #fff;
+    -webkit-app-region: drag;
+    display: flex; flex-direction: column;
+    border-radius: 14px;
+    background: rgba(10, 10, 10, var(--bg));
+    transition: background .2s;
+  }
+  /* faint background on hover so the window can be found and dragged */
+  body:hover:not(.locked) { background: rgba(10, 10, 10, max(var(--bg), .28)); }
+  body.editing { background: rgba(10, 10, 10, max(var(--bg), .4)); }
+
+  /* ---------- top bar ---------- */
+  .bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px 0;
+    font: 12px "Segoe UI", sans-serif;
+    opacity: 0; transition: opacity .2s;
+  }
+  .bar { display: none !important; }   /* the hover bar was removed: settings/hide/click-through live on the cat */
+  .song { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #ccc; }
+  .song b { color: #fff; font-weight: 600; }
+  button {
+    -webkit-app-region: no-drag;
+    background: rgba(255,255,255,.12); color: #fff; border: 0; border-radius: 6px;
+    padding: 3px 8px; font: 12px "Segoe UI", sans-serif; cursor: pointer;
+  }
+  button:hover { background: rgba(255,255,255,.25); }
+  .offset { min-width: 52px; text-align: center; color: #ccc; font-variant-numeric: tabular-nums; }
+
+  /* ---------- settings panel ---------- */
+  .panel {
+    display: none;
+    -webkit-app-region: no-drag;
+    margin: 8px 12px 0; padding: 12px 14px;
+    background: rgba(30, 30, 30, .92); border-radius: 10px;
+    font: 13px "Segoe UI", sans-serif; color: #eee;
+    max-height: 62%; overflow-y: auto;
+  }
+  /* the settings window is this same page opened with ?settings */
+  body.settingsWin { background: #1b1b1b !important; border-radius: 0; -webkit-app-region: no-drag; }
+  body.settingsWin .bar, body.settingsWin .stage, body.settingsWin .scrollbox { display: none !important; }
+  body.settingsWin .panel {
+    display: block; margin: 0; border-radius: 0; background: none;
+    max-height: none; height: 100%; overflow-y: auto; padding: 16px 18px;
+  }
+  body.settingsWin .panel h3 { font-size: 15px; position: sticky; top: -16px; background: #1b1b1b; padding: 8px 0; margin-top: -8px; z-index: 1; }
+  .panel h3 { font-size: 13px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+  .grid { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; align-items: center; }
+  .grid label { color: #bbb; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row span { min-width: 38px; color: #999; font-variant-numeric: tabular-nums; }
+  input[type=range] { flex: 1; accent-color: var(--hl); }
+  input[type=text], select {
+    width: 100%; background: #111; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 4px 6px;
+    font: 13px "Segoe UI", sans-serif;
+  }
+  input[type=color] { width: 44px; height: 24px; border: 0; background: none; cursor: pointer; }
+  input[type=checkbox] { accent-color: var(--hl); width: 16px; height: 16px; }
+  .fontgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+  .fontgrid button {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+    padding: 5px 8px; text-align: left; background: #151515; border: 1px solid #333;
+  }
+  .fontgrid button .th { font-size: 20px; line-height: 1.25; color: #fff; }
+  .fontgrid button .nm { font: 11px "Segoe UI", sans-serif; color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .fontgrid button.sel { border-color: var(--hl); background: #1d2a21; }
+  .fontgrid button.missing { opacity: .35; cursor: default; }
+  .fontgrid button.missing:hover { background: #151515; }
+  .toggle { padding: 4px 10px; }
+  #thaiBox { margin-top: 8px; }
+  .presetList { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .preset { display: flex; align-items: center; gap: 6px; background: #151515; border: 1px solid #333; border-radius: 6px; padding: 4px 6px 4px 10px; }
+  .preset .pn { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preset .tag { font-size: 11px; color: #888; }
+  .fonthint { margin-top: 6px; font-size: 11px; color: #777; line-height: 1.4; }
+  .panel .foot { margin-top: 12px; display: flex; justify-content: space-between; color: #888; font-size: 12px; align-items: center; }
+
+  /* ---------- lyrics ---------- */
+  .stage {
+    flex: 1; display: flex; flex-direction: column; justify-content: center;
+    align-items: var(--items); text-align: var(--align);
+    gap: 6px; padding: 4px 18px 12px; min-height: 0;
+  }
+  .line { max-width: 100%; transition: font-size .2s, color .2s; text-shadow: var(--shadow); }
+  .other { font-size: var(--osize); color: var(--fg); opacity: .55; }
+  .cur { font-size: var(--size); font-weight: var(--weight); color: var(--hl); }
+  /* extra room (cancelled out by the negative margin) so glyphs that stick out past the box –
+     bold Thai letters, tone marks above, vowels below – still get painted by the karaoke fill */
+  .o { display: inline-block; max-width: 100%; padding: .25em .3em; margin: -.25em -.3em; }
+  .seg { display: inline-block; padding: .25em .3em; margin: -.25em -.3em; }
+  .kfill {
+    background: linear-gradient(90deg, var(--hl) var(--p, 0%), var(--fg) var(--p, 0%));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: none; filter: var(--fshadow);
+  }
+  /* translation under the current line */
+  .tr {
+    font-size: var(--tsize); font-weight: 400; color: var(--fg); opacity: .8;
+    margin-top: 2px; text-shadow: var(--shadow);
+  }
+  .tr:empty { display: none; }
+  .msg { font-size: 18px; opacity: .8; font-weight: 400; color: #fff; }
+
+  /* classic: lines slide up a little when they change */
+  .stage.anim .line { animation: rise .35s cubic-bezier(.22, 1, .36, 1); }
+  @keyframes rise { from { transform: translateY(14px); opacity: 0; } }
+
+  /* ---------- Spotify-style scrolling ---------- */
+  .scrollbox {
+    flex: 1; min-height: 0; position: relative; overflow: hidden;
+    margin: 0 18px 8px;
+    -webkit-mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
+            mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
+  }
+  .track {
+    position: absolute; left: 0; right: 0; top: 0;
+    display: flex; flex-direction: column; align-items: var(--items); text-align: var(--align);
+    transition: transform .6s cubic-bezier(.22, 1, .36, 1);
+    will-change: transform;
+  }
+  .track.instant { transition: none; }
+  .sl {
+    max-width: 100%; padding: 5px 0;
+    font-size: var(--osize); color: var(--fg); opacity: .5;
+    text-shadow: var(--shadow);
+    transition: opacity .4s, color .4s;
+  }
+  .sl.past { opacity: .28; }
+  /* only the current line wraps/splits; the others stay on one line and get cut off with … */
+  .sl:not(.active) .o, .other .o { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+  .sl.far { opacity: 0 !important; }   /* outside the "Lines shown" range */
+  .sl.active {
+    font-size: var(--size); font-weight: var(--weight); color: var(--hl); opacity: 1;
+    transform-origin: var(--origin);
+    animation: pop .45s cubic-bezier(.22, 1, .36, 1);
+  }
+  .sl .tr { display: none; }
+  .sl.active .tr { display: block; }
+  .sl.active .tr:empty { display: none; }
+  @keyframes pop { from { transform: scale(.9); opacity: .5; } }
+  .hidden { display: none !important; }
+  .row select { width: auto; flex: 1; }
+  .tabbar { display: flex; gap: 6px; margin: 2px 0 14px; flex-wrap: wrap; }
+  .tabbar button { padding: 6px 14px; font-size: 13px; border-radius: 16px; }
+  .tabbar button.sel { background: var(--hl); color: #000; font-weight: 600; }
+  .tabpane { display: none !important; }
+  .tabpane.show { display: grid !important; }
+  .sect {
+    grid-column: 1 / -1; text-align: left; padding: 6px 10px; margin-top: 4px;
+    font-weight: 600; font-size: 13px; background: rgba(255,255,255,.08);
+  }
+  .grid.sub { grid-column: 1 / -1; padding: 4px 0 6px 12px; border-left: 2px solid rgba(255,255,255,.12); }
+  input[type=color]:disabled { opacity: .3; cursor: default; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="song" id="song">Waiting for Spotify…</div>
+    <button id="minus" title="Lyrics earlier ( [ )">−</button>
+    <span class="offset" id="offset">0.0s</span>
+    <button id="plus" title="Lyrics later ( ] )">+</button>
+    <button id="gearBtn" title="Display settings (S)">⚙</button>
+    <button id="lockBtn" title="Click-through (Ctrl+Shift+L)">🔒</button>
+    <button id="closeBtn" title="Hide (click the cat to bring it back)">✕</button>
+  </div>
+
+  <div class="panel" id="panel">
+    <h3>Display settings
+      <span class="row" style="gap:6px">
+        <button id="previewBtn" title="What the lyrics, bars and cat show while this window is open">Preview: Real song</button>
+        <button id="doneBtn">Done</button>
+      </span>
+    </h3>
+    <div class="grid">
+      <label for="s-mode">Style</label>
+      <select id="s-mode">
+        <option value="scroll">Spotify-style scrolling</option>
+        <option value="classic">Classic (fixed lines)</option>
+      </select>
+
+      <label for="s-font">Font</label>
+      <input type="text" id="s-font" list="fontList" placeholder="Type any installed font">
+      <datalist id="fontList">
+        <option>Segoe UI</option><option>Segoe UI Black</option><option>Arial</option><option>Arial Black</option>
+        <option>Bahnschrift</option><option>Calibri</option><option>Cambria</option><option>Candara</option>
+        <option>Comic Sans MS</option><option>Consolas</option><option>Constantia</option><option>Corbel</option>
+        <option>Franklin Gothic Medium</option><option>Georgia</option><option>Impact</option><option>Ink Free</option>
+        <option>Lucida Console</option><option>Palatino Linotype</option><option>Segoe Print</option><option>Segoe Script</option>
+        <option>Tahoma</option><option>Times New Roman</option><option>Trebuchet MS</option><option>Verdana</option>
+        <option>Leelawadee UI</option><option>Leelawadee</option><option>Angsana New</option><option>Browallia New</option>
+        <option>Cordia New</option><option>TH Sarabun New</option><option>Noto Sans Thai</option><option>Kanit</option>
+        <option>Prompt</option><option>Mitr</option>
+      </datalist>
+
+      <label>Thai fonts</label>
+      <div>
+        <button id="thaiToggle" class="toggle">Show Thai fonts ▸</button>
+        <div id="thaiBox" class="hidden">
+        <div class="fontgrid" id="thaiFonts"></div>
+        <div class="fonthint">Greyed out = not installed. Free ones (Kanit, Prompt, Sarabun, Mitr, Itim…) are on
+          fonts.google.com: download, right-click the .ttf → Install, then restart this app.</div>
+        </div>
+      </div>
+
+      <label for="s-size">Current line size</label>
+      <div class="row"><input type="range" id="s-size" min="14" max="72"><span id="v-size"></span></div>
+
+      <label for="s-osize">Other lines size</label>
+      <div class="row"><input type="range" id="s-osize" min="10" max="48"><span id="v-osize"></span></div>
+
+      <label for="s-bold">Bold current line</label>
+      <div class="row"><input type="checkbox" id="s-bold"></div>
+
+      <label for="s-fg">Text color</label>
+      <div class="row"><input type="color" id="s-fg"></div>
+
+      <label for="s-hl">Highlight color</label>
+      <div class="row"><input type="color" id="s-hl"></div>
+
+      <label for="s-fill">Karaoke fill</label>
+      <div class="row"><input type="checkbox" id="s-fill"></div>
+
+      <label for="s-trOn">Show translation</label>
+      <div class="row">
+        <input type="checkbox" id="s-trOn">
+        <select id="s-trTo" title="Translate to">
+          <option value="en">→ English</option><option value="th">→ Thai</option>
+          <option value="ja">→ Japanese</option><option value="ko">→ Korean</option>
+          <option value="zh-CN">→ Chinese</option><option value="es">→ Spanish</option>
+          <option value="fr">→ French</option>
+        </select>
+      </div>
+
+      <label for="s-tsize">Translation size</label>
+      <div class="row"><input type="range" id="s-tsize" min="10" max="40"><span id="v-tsize"></span></div>
+
+      <label for="s-perf">Performance</label>
+      <select id="s-perf">
+        <option value="smooth">Smooth – 60 fps, glow</option>
+        <option value="balanced">Balanced – 30 fps, glow</option>
+        <option value="saver">Battery saver – 15 fps, no glow</option>
+      </select>
+
+      <label for="s-wrap">Current line</label>
+      <select id="s-wrap">
+        <option value="auto">Auto – split in half only if too long</option>
+        <option value="one">1 line – shrink to fit</option>
+        <option value="two">2 lines – always split in half</option>
+      </select>
+
+      <label for="s-lines">Lines shown</label>
+      <select id="s-lines">
+        <option value="1">1 – just the current line</option>
+        <option value="3">3 – previous, current, next</option>
+        <option value="5">5 – two before, two after</option>
+      </select>
+
+      <label for="s-lock">Click-through</label>
+      <label class="row" style="color:#999;font-size:12px">
+        <input type="checkbox" id="s-lock"> clicks go through the lyrics + bars (Ctrl+Shift+L)
+      </label>
+
+      <label for="offMinus">Sync offset</label>
+      <div class="row">
+        <button id="offMinus" title="Lyrics earlier ( [ )">−</button>
+        <span id="offset2" style="min-width:52px;text-align:center;color:#ddd">+0.0s</span>
+        <button id="offPlus" title="Lyrics later ( ] )">+</button>
+        <button id="offReset">Reset</button>
+        <span style="min-width:0;color:#777;font-size:12px">for songs that are a bit off</span>
+      </div>
+
+      <label for="s-verTol">Version check</label>
+      <select id="s-verTol" title="How close the lyrics' song length must be to Spotify's">
+        <option value="strict">Strict – lengths within 3 s</option>
+        <option value="normal">Normal – within 8 s</option>
+        <option value="off">Off – always show lyrics</option>
+      </select>
+
+      <label for="s-startup">Start with Windows</label>
+      <label class="row" style="color:#999;font-size:12px">
+        <input type="checkbox" id="s-startup"> open the app automatically when you log in
+      </label>
+
+      <label for="s-align">Alignment</label>
+      <select id="s-align">
+        <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+      </select>
+
+      <label for="s-autoC">Auto contrast</label>
+      <label class="row" style="color:#999;font-size:12px">
+        <input type="checkbox" id="s-autoC"> dark text on bright backgrounds, so it's always readable
+      </label>
+
+      <label for="s-shadow">Outline</label>
+      <select id="s-shadow">
+        <option value="none">None</option><option value="soft">Soft shadow</option><option value="strong">Strong outline</option>
+      </select>
+
+      <label for="s-bg">Background</label>
+      <div class="row"><input type="range" id="s-bg" min="0" max="90"><span id="v-bg"></span></div>
+
+      <button class="sect" data-sect="ring">▸ Spikes around cat</button>
+      <div class="grid sub hidden" id="sect-ring">
+        <label for="s-vizRing">On</label>
+        <div class="row"><input type="checkbox" id="s-vizRing"></div>
+
+        <label for="s-ringMode">Color</label>
+        <div class="row">
+          <select id="s-ringMode">
+            <option value="highlight">Same as highlight</option>
+            <option value="custom">Custom →</option>
+            <option value="rainbow">Rainbow 🌈</option>
+          </select>
+          <input type="color" id="s-ringColor">
+        </div>
+
+        <label for="s-ringGain">Strength</label>
+        <div class="row"><input type="range" id="s-ringGain" min="40" max="250"><span id="v-ringGain"></span></div>
+
+        <label for="s-spikeW">Thickness</label>
+        <div class="row"><input type="range" id="s-spikeW" min="1" max="10" step="0.5"><span id="v-spikeW"></span></div>
+
+        <label for="s-spikeLen">Length</label>
+        <div class="row"><input type="range" id="s-spikeLen" min="10" max="150"><span id="v-spikeLen"></span></div>
+      </div>
+
+      <button class="sect" data-sect="bars">▸ Bars window</button>
+      <div class="grid sub hidden" id="sect-bars">
+        <label for="s-vizBars">On</label>
+        <div class="row"><input type="checkbox" id="s-vizBars"></div>
+
+        <label for="s-barMode">Color</label>
+        <div class="row">
+          <select id="s-barMode">
+            <option value="highlight">Same as highlight</option>
+            <option value="custom">Custom →</option>
+            <option value="rainbow">Rainbow 🌈</option>
+          </select>
+          <input type="color" id="s-barColor">
+        </div>
+
+        <label for="s-barGain">Strength</label>
+        <div class="row"><input type="range" id="s-barGain" min="40" max="250"><span id="v-barGain"></span></div>
+
+        <label for="s-barDir">Direction</label>
+        <select id="s-barDir">
+          <option value="up">↑ Up (from the bottom)</option>
+          <option value="down">↓ Down (upside down, from the top)</option>
+          <option value="center">↕ Both ways (from the middle)</option>
+          <option value="right">→ Right (from the left edge)</option>
+          <option value="left">← Left (from the right edge)</option>
+        </select>
+
+        <label for="s-barLen">Bar length</label>
+        <div class="row"><input type="range" id="s-barLen" min="10" max="400"><span id="v-barLen"></span></div>
+
+        <label for="s-barSpread">Spread</label>
+        <div class="row">
+          <input type="range" id="s-barSpread" min="10" max="100"><span id="v-barSpread"></span>
+          <button id="barsWideBtn" title="Spread across the whole screen">↔ 100%</button>
+        </div>
+
+        <label for="s-barN">Number of bars</label>
+        <select id="s-barN">
+          <option value="8">8</option><option value="12">12</option><option value="16">16</option>
+          <option value="24">24</option><option value="32">32</option>
+        </select>
+
+        <label for="s-barGap">Gap between bars</label>
+        <div class="row"><input type="range" id="s-barGap" min="0" max="20"><span id="v-barGap"></span></div>
+
+        <label for="s-barRound">Rounded bars</label>
+        <div class="row"><input type="checkbox" id="s-barRound"></div>
+
+        <label for="s-barMirror">Mirror (bass in the middle)</label>
+        <div class="row"><input type="checkbox" id="s-barMirror"></div>
+      </div>
+
+      <button class="sect" data-sect="presets">▸ Layout presets</button>
+      <div class="sub hidden" id="sect-presets" style="grid-column:1/-1;padding:6px 0 6px 12px;border-left:2px solid rgba(255,255,255,.12)">
+        <div class="row">
+          <input type="text" id="presetName" placeholder="Name, e.g. Gaming, Study, Chill" maxlength="40">
+          <button id="presetSave">Save current</button>
+        </div>
+        <label class="row" style="margin-top:6px;color:#bbb">
+          <input type="checkbox" id="presetLook" checked> Also save the look (fonts, colors, visualizer…)
+        </label>
+        <div class="row" style="margin-top:8px">
+          <span style="min-width:0;color:#bbb;white-space:nowrap">When the app opens:</span>
+          <select id="startupPreset"><option value="">Last layout (where you left things)</option></select>
+        </div>
+        <div id="presetList" class="presetList"></div>
+        <div class="fonthint">Saves where the lyrics window, bars window and cat are. Load presets here or from the cat's right-click menu → Layouts.</div>
+      </div>
+    </div>
+    <div class="foot">
+      <span>Changes are saved and show up live on your lyrics, bars and cat.</span>
+      <button id="resetBtn">Reset to default</button>
+    </div>
+  </div>
+
+  <div class="stage" id="stage"></div>
+  <div class="scrollbox hidden" id="scrollbox"><div class="track" id="track"></div></div>
+
+<script>
+  const $ = id => document.getElementById(id);
+
+  // ---------------- settings ----------------
+  const DEFAULTS = {
+    mode: 'scroll',
+    font: 'Segoe UI', size: 28, osize: 16, bold: true,
+    fg: '#ffffff', hl: '#1ed760', fill: true,
+    lines: 3, align: 'center', shadow: 'soft', bg: 0,
+    vizRing: true, vizBars: true,
+    ringMode: 'highlight', ringColor: '#ffffff', ringGain: 100, spikeLen: 36, spikeW: 2.5,
+    barMode: 'highlight', barColor: '#ffffff', barGain: 100, barN: 32, barGap: 3, barRound: true, barMirror: false, barLen: 60, barDir: 'up', barSpread: 25,
+    trOn: false, trTo: 'en', tsize: 16, wrap: 'auto', perf: 'balanced', verTol: 'normal', autoC: false,
+  };
+  const IS_SETTINGS = new URLSearchParams(location.search).has('settings');
+  document.body.classList.toggle('settingsWin', IS_SETTINGS);
+  let S = { ...DEFAULTS };
+  function loadSettings() {
+  try {
+    const old = JSON.parse(localStorage.getItem('settings') || '{}');
+    // older versions had one shared visualizer color/strength: copy it to both
+    for (const k of ['Mode', 'Color', 'Gain']) {
+      if (old['viz' + k] !== undefined) {
+        old['ring' + k] ??= old['viz' + k];
+        old['bar' + k] ??= old['viz' + k];
+      }
+    }
+    S = { ...DEFAULTS, ...old };
+    if (![1, 3, 5].includes(Number(S.lines))) S.lines = 5;   // 7 / "All" were removed
+  } catch {}
+  }
+  loadSettings();
+
+  // auto contrast: main measures how bright the screen behind the lyrics is
+  let bgBright = false;
+  window.lyricsApi.onBgBrightness(lum => {
+    // a little "hysteresis" so it doesn't flicker on mid-grey backgrounds
+    const next = bgBright ? lum > 0.45 : lum > 0.62;
+    if (next !== bgBright) { bgBright = next; if (S.autoC) applySettings(); }
+  });
+
+  const PERF = {
+    smooth:   { fps: 60, glow: true },
+    balanced: { fps: 30, glow: true },
+    saver:    { fps: 15, glow: false },
+  };
+  const perf = () => PERF[S.perf] || PERF.balanced;
+
+  const SHADOWS = {
+    none:   { t: 'none', f: 'none' },
+    soft:   { t: '0 2px 6px rgba(0,0,0,.9), 0 0 2px rgba(0,0,0,.9)', f: 'drop-shadow(0 2px 3px rgba(0,0,0,.9))' },
+    strong: { t: '-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 8px #000',
+              f: 'drop-shadow(1.5px 0 0 #000) drop-shadow(-1.5px 0 0 #000) drop-shadow(0 1.5px 0 #000) drop-shadow(0 -1.5px 0 #000)' },
+  };
+
+  function applySettings() {
+    const r = document.documentElement.style;
+    const font = String(S.font || 'Segoe UI').replace(/["';{}\\<>]/g, '').trim() || 'Segoe UI';
+    r.setProperty('--font', `"${font}"`);
+    r.setProperty('--size', S.size + 'px');
+    r.setProperty('--osize', S.osize + 'px');
+    r.setProperty('--weight', S.bold ? 700 : 400);
+    const dark = S.autoC && bgBright && !IS_SETTINGS;   // auto contrast: bright background → dark text
+    r.setProperty('--fg', dark ? '#141414' : S.fg);
+    r.setProperty('--hl', S.hl);
+    r.setProperty('--align', S.align);
+    r.setProperty('--items', { left: 'flex-start', center: 'center', right: 'flex-end' }[S.align]);
+    r.setProperty('--origin', { left: 'left center', center: 'center', right: 'right center' }[S.align]);
+    r.setProperty('--bg', S.bg / 100);
+    if (dark) {   // light glow instead of a dark shadow, so dark text pops on a bright background
+      r.setProperty('--shadow', '0 0 4px rgba(255,255,255,.95), 0 0 2px rgba(255,255,255,.95)');
+      r.setProperty('--fshadow', 'drop-shadow(0 0 2px rgba(255,255,255,.95)) drop-shadow(0 0 1px rgba(255,255,255,.95))');
+    } else {
+      r.setProperty('--shadow', SHADOWS[S.shadow].t);
+      r.setProperty('--fshadow', perf().glow ? SHADOWS[S.shadow].f : 'none');   // the fill's shadow is costly
+    }
+    if (!IS_SETTINGS) window.lyricsApi.setAutoContrast(!!S.autoC);
+    $('v-size').textContent = S.size + 'px';
+    $('v-osize').textContent = S.osize + 'px';
+    $('v-bg').textContent = S.bg + '%';
+    $('v-ringGain').textContent = S.ringGain + '%';
+    $('v-barGain').textContent = S.barGain + '%';
+    $('v-barGap').textContent = S.barGap + 'px';
+    $('v-barLen').textContent = S.barLen + 'px';
+    $('v-barSpread').textContent = S.barSpread + '%';
+    $('v-spikeLen').textContent = S.spikeLen + 'px';
+    $('v-spikeW').textContent = S.spikeW + 'px';
+    $('v-tsize').textContent = S.tsize + 'px';
+    r.setProperty('--tsize', S.tsize + 'px');
+    $('s-ringColor').disabled = S.ringMode !== 'custom';
+    $('s-barColor').disabled = S.barMode !== 'custom';
+    sendViz();
+    buildLines();
+    built = null; // sizes/fonts changed: rebuild the scrolling list
+    if ($('thaiFonts').children.length) markThaiFont();
+    if (!IS_SETTINGS && typeof recheckVersion === 'function') recheckVersion();
+  }
+
+  // send visualizer settings to the cat + bars windows ("demo" = fake beat while editing)
+  function sendViz() {
+    if (IS_SETTINGS) return;   // the lyrics window is the one that talks to the cat + bars
+    window.lyricsApi.vizSettings({
+      demo: editing && previewDemo,
+      fps: perf().fps, glow: perf().glow,
+      ring: S.vizRing, bars: S.vizBars,
+      ringColor: S.ringMode === 'custom' ? S.ringColor : S.hl,
+      ringRainbow: S.ringMode === 'rainbow',
+      ringGain: S.ringGain / 100,
+      spikeLen: S.spikeLen,
+      spikeW: S.spikeW,
+      barColor: S.barMode === 'custom' ? S.barColor : S.hl,
+      barRainbow: S.barMode === 'rainbow',
+      barGain: S.barGain / 100,
+      barN: S.barN, barGap: S.barGap, barRound: S.barRound, barMirror: S.barMirror, barLen: S.barLen, barDir: S.barDir, barSpread: S.barSpread,
+    });
+  }
+
+  function fillInputs() {
+    $('s-autoC').checked = S.autoC;
+    $('s-mode').value = S.mode; $('s-wrap').value = S.wrap; $('s-perf').value = S.perf; $('s-verTol').value = S.verTol;
+    $('s-vizRing').checked = S.vizRing; $('s-vizBars').checked = S.vizBars;
+    $('s-ringMode').value = S.ringMode; $('s-ringColor').value = S.ringColor; $('s-ringGain').value = S.ringGain;
+    $('s-barMode').value = S.barMode; $('s-barColor').value = S.barColor; $('s-barGain').value = S.barGain;
+    $('s-barGap').value = S.barGap; $('s-barLen').value = S.barLen; $('s-barDir').value = S.barDir; $('s-barSpread').value = S.barSpread; $('s-barRound').checked = S.barRound; $('s-barMirror').checked = S.barMirror;
+    $('s-spikeLen').value = S.spikeLen; $('s-spikeW').value = S.spikeW;
+    $('s-trOn').checked = S.trOn; $('s-trTo').value = S.trTo; $('s-tsize').value = S.tsize;
+    $('s-barN').value = String(S.barN);
+    $('s-font').value = S.font; $('s-size').value = S.size; $('s-osize').value = S.osize;
+    $('s-bold').checked = S.bold; $('s-fg').value = S.fg; $('s-hl').value = S.hl;
+    $('s-fill').checked = S.fill; $('s-lines').value = String(S.lines);
+    $('s-align').value = S.align; $('s-shadow').value = S.shadow; $('s-bg').value = S.bg;
+  }
+
+  // ---------- Thai font picker ----------
+  const THAI_FONTS = [
+    // come with Mac
+    'Thonburi', 'Sukhumvit Set', 'Ayuthaya', 'Krungthep', 'Silom', 'Sathu',
+    // come with Windows (some need Thai language support / "Thai Supplemental Fonts")
+    'Leelawadee UI', 'Leelawadee', 'Tahoma', 'Angsana New', 'Browallia New', 'Cordia New',
+    'DilleniaUPC', 'EucrosiaUPC', 'FreesiaUPC', 'IrisUPC', 'JasmineUPC', 'KodchiangUPC', 'LilyUPC',
+    // free from Google Fonts (install them yourself)
+    'Kanit', 'Prompt', 'Sarabun', 'Mitr', 'Noto Sans Thai', 'IBM Plex Sans Thai', 'Anuphan',
+    'Chakra Petch', 'Bai Jamjuree', 'Itim', 'Mali', 'Sriracha', 'Charm', 'Pridi', 'Taviraj',
+    'Athiti', 'K2D', 'Niramit', 'Krub', 'Chonburi', 'Pattaya', 'Thasadith', 'TH Sarabun New',
+  ];
+
+  // A font is installed if text drawn with it is a different width than the fallback.
+  const ctx = document.createElement('canvas').getContext('2d');
+  function hasFont(name) {
+    const txt = 'สวัสดีครับ กขค ABCmwi 123';
+    return ['monospace', 'serif', 'sans-serif'].some(base => {
+      ctx.font = `40px ${base}`;
+      const w0 = ctx.measureText(txt).width;
+      ctx.font = `40px "${name}", ${base}`;
+      return ctx.measureText(txt).width !== w0;
+    });
+  }
+
+  function buildThaiFonts() {
+    const box = $('thaiFonts');
+    box.innerHTML = '';
+    const list = THAI_FONTS.map(name => ({ name, ok: hasFont(name) }))
+      .sort((a, b) => (b.ok - a.ok));   // installed ones first
+    for (const { name, ok } of list) {
+      const btn = document.createElement('button');
+      btn.className = ok ? '' : 'missing';
+      btn.dataset.font = name;
+      btn.title = ok ? name : name + ' (not installed)';
+      btn.innerHTML = `<span class="th">สวัสดี</span><span class="nm"></span>`;
+      btn.querySelector('.th').style.fontFamily = `"${name}", sans-serif`;
+      btn.querySelector('.nm').textContent = ok ? name : name + ' ✕';
+      if (ok) btn.onclick = () => { S.font = name; $('s-font').value = name; save(); };
+      box.appendChild(btn);
+    }
+    markThaiFont();
+  }
+  $('thaiToggle').onclick = () => {
+    const open = $('thaiBox').classList.toggle('hidden') === false;
+    $('thaiToggle').textContent = open ? 'Hide Thai fonts ▾' : 'Show Thai fonts ▸';
+  };
+
+  function markThaiFont() {
+    for (const b of $('thaiFonts').children) b.classList.toggle('sel', b.dataset.font === S.font);
+  }
+
+  function save() { localStorage.setItem('settings', JSON.stringify(S)); applySettings(); }
+
+  const bind = (id, key, read) => $(id).addEventListener('input', e => { S[key] = read(e.target); save(); });
+  bind('s-mode', 'mode', el => el.value);
+  bind('s-autoC', 'autoC', el => el.checked);
+  bind('s-wrap', 'wrap', el => el.value);
+  bind('s-perf', 'perf', el => el.value);
+  bind('s-verTol', 'verTol', el => el.value);
+  bind('s-vizRing', 'vizRing', el => el.checked);
+  bind('s-vizBars', 'vizBars', el => el.checked);
+  bind('s-ringMode', 'ringMode', el => el.value);
+  bind('s-ringColor', 'ringColor', el => el.value);
+  bind('s-ringGain', 'ringGain', el => Number(el.value));
+  bind('s-barMode', 'barMode', el => el.value);
+  bind('s-barColor', 'barColor', el => el.value);
+  bind('s-barGain', 'barGain', el => Number(el.value));
+  bind('s-barGap', 'barGap', el => Number(el.value));
+  bind('s-barLen', 'barLen', el => Number(el.value));
+  bind('s-barDir', 'barDir', el => el.value);
+  bind('s-barSpread', 'barSpread', el => Number(el.value));
+  $('barsWideBtn').onclick = () => { S.barSpread = 100; $('s-barSpread').value = 100; save(); };
+  bind('s-barRound', 'barRound', el => el.checked);
+  bind('s-barMirror', 'barMirror', el => el.checked);
+  // fold-out sections (Spikes / Bars)
+  document.querySelectorAll('.sect').forEach(btn => {
+    btn.onclick = () => {
+      const box = $('sect-' + btn.dataset.sect);
+      const open = box.classList.toggle('hidden') === false;
+      btn.textContent = (open ? '▾ ' : '▸ ') + btn.textContent.slice(2);
+    };
+  });
+  bind('s-spikeLen', 'spikeLen', el => Number(el.value));
+  bind('s-spikeW', 'spikeW', el => Number(el.value));
+  bind('s-trOn', 'trOn', el => el.checked);
+  bind('s-trTo', 'trTo', el => el.value);
+  bind('s-tsize', 'tsize', el => Number(el.value));
+  $('s-trOn').addEventListener('input', requestTranslation);
+  $('s-trTo').addEventListener('input', requestTranslation);
+  bind('s-barN', 'barN', el => Number(el.value));
+  bind('s-font', 'font', el => el.value);
+  bind('s-size', 'size', el => Number(el.value));
+  bind('s-osize', 'osize', el => Number(el.value));
+  bind('s-bold', 'bold', el => el.checked);
+  bind('s-fg', 'fg', el => el.value);
+  bind('s-hl', 'hl', el => el.value);
+  bind('s-fill', 'fill', el => el.checked);
+  bind('s-lines', 'lines', el => Number(el.value));
+  bind('s-align', 'align', el => el.value);
+  bind('s-shadow', 'shadow', el => el.value);
+  bind('s-bg', 'bg', el => Number(el.value));
+  $('resetBtn').onclick = () => { S = { ...DEFAULTS }; fillInputs(); save(); };
+
+  let editing = false;
+  let previewDemo = false;  // settings preview: the real song first (demo if nothing's playing), or the demo
+  $('previewBtn').onclick = () => {
+    previewDemo = !previewDemo;
+    $('previewBtn').textContent = previewDemo ? 'Preview: Demo' : 'Preview: Real song';
+    window.lyricsApi.setPreviewDemo(previewDemo);
+  };
+  // lyrics window: "editing" = the settings window is open → show the preview
+  function setEditing(on) {
+    editing = on;
+    document.body.classList.toggle('editing', on);
+    built = null;
+    lastIndex = -99;
+    sendViz();
+  }
+  window.lyricsApi.onEditing(d => { previewDemo = d.demo; setEditing(d.on); });
+  $('gearBtn').onclick = () => window.lyricsApi.openSettings();
+  $('doneBtn').onclick = () => window.lyricsApi.closeSettings();
+
+  // settings saved in one window show up in the other
+  window.addEventListener('storage', e => {
+    if (e.key === 'settings') { loadSettings(); if (IS_SETTINGS) fillInputs(); applySettings(); }
+    if (e.key === 'offsetMs') { offsetMs = Number(e.newValue || 0); showOffset(); }
+  });
+
+  // ---------------- lyric line elements ----------------
+  let lineEls = [];   // [{ k: offset from current line, el }]
+  function buildLines() {
+    const n = Number(S.lines) || 3, half = (n - 1) / 2;
+    $('stage').innerHTML = '';
+    lineEls = [];
+    for (let k = -half; k <= half; k++) {
+      const el = document.createElement('div');
+      el.className = 'line ' + (k === 0 ? 'cur' : 'other');
+      $('stage').appendChild(el);
+      lineEls.push({ k, el });
+    }
+    lastIndex = -99;
+  }
+  const curEl = () => lineEls.find(x => x.k === 0).el;
+
+  function showMessage(html) {
+    for (const { k, el } of lineEls) el.innerHTML = k === 0 ? `<span class="msg">${html}</span>` : '';
+    curEl().querySelectorAll('.kfill').forEach(x => x.classList.remove('kfill'));
+  }
+
+  // ---------------- playback + lyrics ----------------
+  let media = null, lyrics = null, lastIndex = -99;
+  let offsetMs = Number(localStorage.getItem('offsetMs') || 0);
+
+  function showOffset() {
+    const t = (offsetMs >= 0 ? '+' : '') + (offsetMs / 1000).toFixed(2) + 's';
+    $('offset').textContent = t;
+    $('offset2').textContent = t;
+  }
+  function changeOffset(d) {
+    offsetMs = d === null ? 0 : offsetMs + d;
+    localStorage.setItem('offsetMs', offsetMs);
+    showOffset();
+  }
+
+  $('minus').onclick = () => changeOffset(-250);
+  $('offMinus').onclick = () => changeOffset(-250);
+  $('offPlus').onclick = () => changeOffset(250);
+  $('offReset').onclick = () => changeOffset(null);
+  $('plus').onclick  = () => changeOffset(250);
+  $('closeBtn').onclick = () => window.lyricsApi.close();
+  $('lockBtn').onclick = () => window.lyricsApi.lock();
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, select')) return; // don't steal keys while typing a font name
+    if (e.key === '[') changeOffset(-250);
+    if (e.key === ']') changeOffset(250);
+    if (e.key === '0') changeOffset(null);
+    if (!IS_SETTINGS && (e.key === 's' || e.key === 'S')) window.lyricsApi.openSettings();
+    if (IS_SETTINGS && e.key === 'Escape') window.lyricsApi.closeSettings();
+  });
+
+  window.lyricsApi.onLock(isLocked => document.body.classList.toggle('locked', isLocked));
+  // ---------- layout presets ----------
+  async function refreshPresets() {
+    if (!IS_SETTINGS) return;
+    const { list, startup } = await window.lyricsApi.presetsList();
+    const sel = $('startupPreset');
+    sel.innerHTML = '<option value="">Last layout (where you left things)</option>';
+    for (const p of list) {
+      const o = document.createElement('option');
+      o.value = p.name; o.textContent = p.name;
+      sel.appendChild(o);
+    }
+    sel.value = startup && list.some(p => p.name === startup) ? startup : '';
+    const box = $('presetList');
+    box.innerHTML = list.length ? '' : '<div class="fonthint">No presets yet.</div>';
+    for (const p of list) {
+      const row = document.createElement('div');
+      row.className = 'preset';
+      row.innerHTML = `<span class="pn"></span><span class="tag">${p.name === startup ? '★ opens with this · ' : ''}${p.look ? 'layout + look' : 'layout'}${p.locked ? ' · click-through' : ''}</span>
+        <button class="ld">Load</button><button class="upd" title="Save the current layout into this preset">Update</button><button class="del" title="Delete">✕</button>`;
+      row.querySelector('.pn').textContent = p.name;
+      row.querySelector('.ld').onclick = () => window.lyricsApi.presetLoad(p.name);
+      // press twice to overwrite this preset with what's on screen now
+      const upd = row.querySelector('.upd');
+      upd.onclick = () => {
+        if (upd.dataset.armed) {
+          window.lyricsApi.presetSave(p.name, $('presetLook').checked ? S : null);
+          upd.textContent = 'Saved ✓'; upd.style.background = '#1d6b3a';
+          return;
+        }
+        upd.dataset.armed = '1'; upd.textContent = 'Overwrite?'; upd.style.background = '#8a6a12';
+        setTimeout(() => { delete upd.dataset.armed; upd.textContent = 'Update'; upd.style.background = ''; }, 3000);
+      };
+      const del = row.querySelector('.del');
+      del.onclick = () => {          // press twice to delete
+        if (del.dataset.armed) { window.lyricsApi.presetDelete(p.name); return; }
+        del.dataset.armed = '1'; del.textContent = 'Sure?'; del.style.background = '#a33';
+        setTimeout(() => { delete del.dataset.armed; del.textContent = '✕'; del.style.background = ''; }, 3000);
+      };
+      box.appendChild(row);
+    }
+  }
+  $('presetSave').onclick = () => {
+    const name = $('presetName').value.trim();
+    if (!name) { $('presetName').focus(); return; }
+    window.lyricsApi.presetSave(name, $('presetLook').checked ? S : null);
+    $('presetName').value = '';
+  };
+  $('presetName').addEventListener('keydown', e => { if (e.key === 'Enter') $('presetSave').click(); });
+  window.lyricsApi.onPresetsChanged(refreshPresets);
+  $('startupPreset').addEventListener('change', e => window.lyricsApi.setStartupPreset(e.target.value));
+  // loading a preset with a saved look: the lyrics window stores it (other windows follow via 'storage')
+  window.lyricsApi.onApplySettings(obj => {
+    if (IS_SETTINGS) return;
+    S = { ...DEFAULTS, ...obj };
+    localStorage.setItem('settings', JSON.stringify(S));
+    applySettings();
+  });
+
+  // "Show anyway" on lyrics from a different-length version
+  // ---------- version check ----------
+  // The lookup always reports lyrics from a version > 3 s off as "mismatch" (with how far off it is).
+  // Here we decide whether to show them anyway: within the Version check limit, or the song was
+  // marked with "Show anyway" before (remembered per song).
+  const TOL = { strict: 3, normal: 8, off: Infinity };
+  let forced = new Set();
+  try { forced = new Set(JSON.parse(localStorage.getItem('showAnyway') || '[]')); } catch {}
+  function acceptLyrics(d) {
+    if (!d || d.status !== 'mismatch' || !d.altLines) return d;
+    if (Math.abs(d.diff) <= (TOL[S.verTol] ?? 8) || forced.has(d.key)) {
+      return { key: d.key, status: 'synced', lines: d.altLines, mismatch: d };   // keep the original
+    }
+    return d;
+  }
+  function recheckVersion() {   // Version check setting changed
+    if (!lyrics) return;
+    const base = lyrics.mismatch || lyrics;
+    const next = acceptLyrics(base);
+    if (next !== lyrics && (next.status !== lyrics.status)) { lyrics = next; lastIndex = -99; built = null; requestTranslation(); }
+  }
+  document.addEventListener('click', e => {
+    if (e.target.id !== 'showAnyway' || !lyrics || lyrics.status !== 'mismatch') return;
+    forced.add(lyrics.key);
+    localStorage.setItem('showAnyway', JSON.stringify([...forced].slice(-300)));
+    lyrics = { key: lyrics.key, status: 'synced', lines: lyrics.altLines, mismatch: lyrics };
+    lastIndex = -99; built = null;
+    requestTranslation();
+  });
+
+  // about to fade back in after being hidden: rebuild at the current line, no long slide
+  // ---------- debug log: errors + a heartbeat every 2 s (lyrics window only) ----------
+  // Off unless turned on (it only writes anything when DEBUG is true in main.js too).
+  const DEBUG_LOG = false;
+  if (!IS_SETTINGS && DEBUG_LOG) {
+    window.addEventListener('error', e => window.lyricsApi.dlog('ERROR ' + e.message + ' @' + (e.lineno || '?')));
+    setInterval(() => {
+      const act = document.querySelector('.sl.active .o, .cur .o');
+      window.lyricsApi.dlog(['beat', 'vis=' + document.visibilityState, 'tickAge=' + Math.round(performance.now() - lastTickAt),
+        'mode=' + S.mode, 'status=' + (lyrics && lyrics.status), 'playing=' + (media && media.playing),
+        'pos=' + Math.round(position()), 'sActive=' + sActive, 'built=' + !!built,
+        'active="' + (act ? act.textContent.slice(0, 25) : '-') + '"',
+        'trackY=' + ($('track').style.transform || '-'), 'boxH=' + $('scrollbox').clientHeight].join(' '));
+    }, 2000);
+  }
+
+  window.lyricsApi.onShown(() => {
+    window.lyricsApi.dlog('shown → refresh');
+    built = null; lastIndex = -99; lastRender = 0;
+    tick(performance.now());          // draw the current line right now, before the fade-in starts
+  });
+
+  window.lyricsApi.onToggleBars(() => { S.vizBars = !S.vizBars; fillInputs(); save(); });
+
+  let pendingLyrics = null;
+  window.lyricsApi.onMedia(d => {
+    const wasActive = media && media.active;
+    media = d;
+    if (!d.active) {
+      $('song').textContent = 'Waiting for Spotify…';
+      if (wasActive !== false) { lyrics = null; lastIndex = -99; }
+      return;
+    }
+    $('song').innerHTML = `<b>${esc(d.title)}</b> · ${esc(d.artist)}`;
+    // new song: never keep showing the previous song's lyrics
+    if (!lyrics || lyrics.key !== d.key) {
+      if (pendingLyrics && pendingLyrics.key === d.key) { lyrics = pendingLyrics; requestTranslation(); }
+      else if (lyrics) lyrics = { key: d.key, status: 'loading' };
+      else return;
+      pendingLyrics = null; lastIndex = -99; built = null;
+      window.lyricsApi.dlog('new song in window: ' + d.key + ' → lyrics ' + lyrics.status);
+    }
+  });
+
+  // Some lyric files carry their own translation after a "^" ("ภาษาไทย^English").
+  // Split it off: the original shows normally, the translation is used by "Show translation".
+  function splitEmbedded(lines) {
+    return lines.map(l => {
+      const k = l.text.indexOf('^');
+      return k < 0 ? l : { t: l.t, text: l.text.slice(0, k).trim(), emb: l.text.slice(k + 1).trim() };
+    });
+  }
+
+  window.lyricsApi.onLyrics(d => {
+    if (d.lines) d = { ...d, lines: splitEmbedded(d.lines) };
+    if (d.altLines) d = { ...d, altLines: splitEmbedded(d.altLines) };
+    d = acceptLyrics(d);
+    if (media && media.key && d.key !== media.key) {
+      // lyrics for a song this window hasn't heard about yet (or an old one): keep them aside;
+      // they're used if that song shows up next
+      pendingLyrics = d;
+      window.lyricsApi.dlog('lyrics for other song held: ' + d.key + ' (now: ' + media.key + ')');
+      return;
+    }
+    lyrics = d; lastIndex = -99;
+    if (d.status === 'synced') requestTranslation();
+  });
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+  function position() {
+    if (!media || !media.active) return 0;
+    const p = media.playing ? media.anchorPos + (Date.now() - media.anchorAt) : media.anchorPos;
+    return p + offsetMs;
+  }
+
+  // sample lyrics so the settings preview works (and moves) even with nothing playing
+  // ---------- translation ----------
+  let tr = { key: null, to: null, lines: null };   // translated text per lyric line
+  let trWanted = null;
+  async function requestTranslation() {
+    if (!S.trOn || !lyrics || lyrics.status !== 'synced') return;
+    const key = lyrics.key, to = S.trTo;
+    if (tr.key === key && tr.to === to) return;
+    const want = key + '|' + to;
+    if (trWanted === want) return;
+    trWanted = want;
+    const idx = [], texts = [];
+    lyrics.lines.forEach((l, n) => { if (l.text.trim()) { idx.push(n); texts.push(l.text); } });
+    let res = null;
+    try { res = await window.lyricsApi.translate(texts, to); } catch (e) { console.error('[translate]', e); }
+    if (trWanted !== want) return;      // song or language changed meanwhile
+    trWanted = null;
+    if (!res) {                          // no internet / service down: try again in 20 s
+      setTimeout(() => { if (lyrics && lyrics.key === key && S.trTo === to) requestTranslation(); }, 20000);
+      return;
+    }
+    const out = new Array(lyrics.lines.length).fill('');
+    // skip if the song is already in that language
+    if (res && res.lines && res.src !== to.split('-')[0]) {
+      idx.forEach((n, j) => {
+        const t = (res.lines[j] || '').trim();
+        if (t && t.toLowerCase() !== lyrics.lines[n].text.trim().toLowerCase()) out[n] = t;
+      });
+    }
+    tr = { key, to, lines: out };
+    built = null; lastIndex = -99;   // redraw with translations
+  }
+  const trFor = (lines, n) => {
+    if (!S.trOn || n < 0) return '';
+    if (lines === SAMPLE_LINES) return '↳ the translation shows up here';
+    if (S.trTo === 'en' && lines[n] && lines[n].emb) return lines[n].emb;   // translation that came with the lyrics
+    return lyrics && lines === lyrics.lines && tr.key === lyrics.key && tr.to === S.trTo && tr.lines ? (tr.lines[n] || '') : '';
+  };
+  const lineHtml = (text, trText) =>
+    `<span class="o" data-raw="${esc(text)}">${esc(text) || '♪'}</span>` + (trText ? `<div class="tr">${esc(trText)}</div>` : '');
+
+  // ---------- fitting the current line: 1 line / 2 lines / auto ----------
+  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
+  function splitPoint(raw) {
+    const mid = raw.length / 2;
+    const cuts = new Set();
+    for (let k = 1; k < raw.length; k++) if (raw[k] === ' ') cuts.add(k);
+    if (segmenter) for (const sg of segmenter.segment(raw)) if (sg.index > 0) cuts.add(sg.index);   // Thai word breaks
+    let best = -1;
+    for (const c of cuts) if (best < 0 || Math.abs(c - mid) < Math.abs(best - mid)) best = c;
+    return best;
+  }
+  function availWidth(o) {
+    const c = o.closest('.track') || $('stage');
+    const cs = getComputedStyle(c);
+    return c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  }
+  function textWidth(o) {   // width of the text itself (ignores the pop animation's scale)
+    const cs = getComputedStyle(o);
+    return o.offsetWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  }
+  function unfit(o) {
+    if (!o || !o.dataset.fit) return;
+    if (!(o.dataset.raw || '').trim()) { delete o.dataset.fit; return; }   // ♪ line: nothing to undo
+    o.innerHTML = esc(o.dataset.raw) || '♪';
+    o.style.fontSize = ''; o.style.whiteSpace = ''; o.style.maxWidth = '';
+    delete o.dataset.fit;
+  }
+  function splitInTwo(o, raw) {
+    const at = splitPoint(raw);
+    if (at <= 0) return false;
+    o.innerHTML = `<span class="seg">${esc(raw.slice(0, at).trim())}</span><br><span class="seg">${esc(raw.slice(at).trim())}</span>`;
+    return true;
+  }
+  function fitLine(o) {
+    if (!o) return;
+    unfit(o);
+    const raw = o.dataset.raw || '';
+    o.dataset.fit = '1';
+    if (!raw.trim()) return;
+    if (S.wrap === 'two') { splitInTwo(o, raw); return; }
+    o.style.whiteSpace = 'nowrap'; o.style.maxWidth = 'none';
+    const w = textWidth(o), avail = availWidth(o);
+    if (w <= avail) return;   // fits: keep it on one line (max-width stays off so later checks measure the real width)
+    if (S.wrap === 'one') {
+      const fs = parseFloat(getComputedStyle(o).fontSize);
+      o.style.fontSize = Math.max(8, fs * avail / w * 0.97) + 'px';    // shrink to fit
+      return;   // max-width stays off, so a later font change that makes it wider is noticed
+    }
+    // auto: too long → two halves (each half can still wrap if it's really long)
+    o.style.whiteSpace = ''; o.style.maxWidth = '';
+    splitInTwo(o, raw);
+  }
+
+  // Safety net: re-check the current line a few times a second (fonts can finish loading
+  // after the first measurement and make the line wider). Refit if it no longer fits.
+  let fitTick = 0;
+  function checkFit(o) {
+    if (!o || (fitTick++ % 8) !== 0) return false;
+    const avail = availWidth(o);
+    // a split line (two halves) is left alone; a single line must fit the width
+    const tooWide = !o.querySelector('.seg') && textWidth(o) > avail + 1;
+    if (tooWide || !o.dataset.fit) { fitLine(o); return true; }
+    return false;
+  }
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => { lastIndex = -99; refitScroll(); });
+  function refitScroll() {
+    const el = sActive >= 0 && $('track').children[sActive];
+    if (el) { fitLine(el.firstChild); centerOn(sActive, true); }
+  }
+
+  // karaoke fill; on a split line the top half fills first, then the bottom half
+  function setFill(o, on, pct) {
+    if (!o) return;
+    const segs = o.querySelectorAll('.seg');
+    if (!segs.length) {
+      o.classList.toggle('kfill', on);
+      if (on) o.style.setProperty('--p', pct.toFixed(1) + '%');
+      return;
+    }
+    o.classList.remove('kfill');
+    const lens = [...segs].map(x => Math.max(1, x.textContent.length));
+    const total = lens.reduce((a, b) => a + b, 0);
+    let start = 0;
+    segs.forEach((seg, n) => {
+      const share = lens[n] / total * 100;
+      const p = Math.max(0, Math.min(100, (pct - start) / share * 100));
+      seg.classList.toggle('kfill', on);
+      if (on) seg.style.setProperty('--p', p.toFixed(1) + '%');
+      start += share;
+    });
+  }
+
+  const SAMPLE_LINES = [
+    'This is a preview of your lyrics', 'Lines move up as the song goes on',
+    'The current line lights up', 'Try changing the font and colors',
+    'Sizes and outline change here too', 'Click Done when it looks right',
+  ].map((text, n) => ({ t: n * 1800, text }));
+  const SAMPLE_LEN = SAMPLE_LINES.length * 1800;
+
+  function setView(scroll) {
+    $('stage').classList.toggle('hidden', scroll);
+    $('scrollbox').classList.toggle('hidden', !scroll);
+  }
+
+  // ---------- Spotify-style scrolling ----------
+  let built = null, sActive = -2;
+  const ANCHOR = 0.42; // where the current line sits (0 = top, 1 = bottom)
+
+  // The track has a ♪ "intro" line first (shown before the first lyric starts),
+  // so element index = lyric index + 1. sActive is an element index.
+  function buildTrack(lines) {
+    const track = $('track');
+    track.innerHTML = '';
+    const intro = document.createElement('div');
+    intro.className = 'sl intro';
+    intro.innerHTML = lineHtml('');   // empty text shows as ♪
+    track.appendChild(intro);
+    lines.forEach((l, n) => {
+      const el = document.createElement('div');
+      el.className = 'sl';
+      el.innerHTML = lineHtml(l.text, trFor(lines, n));
+      track.appendChild(el);
+    });
+    built = lines;
+    sActive = -2;
+  }
+
+  function centerOn(idx, instant) {
+    const track = $('track'), el = track.children[Math.max(0, idx)];
+    if (!el) return;
+    const off = el.offsetTop + el.offsetHeight / 2 - $('scrollbox').clientHeight * ANCHOR;
+    if (instant) track.classList.add('instant');
+    track.style.transform = `translateY(${-off}px)`;
+    if (instant) { void track.offsetHeight; track.classList.remove('instant'); }
+  }
+
+  function renderScroll(lines, pos) {
+    setView(true);
+    const fresh = built !== lines;
+    if (fresh) buildTrack(lines);
+    let i = -1;
+    for (let k = 0; k < lines.length; k++) { if (lines[k].t <= pos) i = k; else break; }
+    const e = i + 1;   // element index (0 = the ♪ intro)
+
+    const els = $('track').children;
+    if (e !== sActive) {
+      const jumped = fresh || Math.abs(e - sActive) > 3;   // seek / new song: no long slide
+      const n = Number(S.lines), half = (n - 1) / 2;
+      for (let k = 0; k < els.length; k++) {
+        els[k].classList.toggle('far', n > 0 && Math.abs(k - e) > half);
+        els[k].classList.toggle('past', k < e);
+        els[k].classList.toggle('active', k === e);
+        if (k !== e) { unfit(els[k].firstChild); setFill(els[k].firstChild, false); }
+      }
+      sActive = e;
+      fitLine(els[e].firstChild);
+      centerOn(e, jumped);
+    }
+    if (i >= 0) {
+      const el = els[e];
+      if (checkFit(el.firstChild)) centerOn(e, true);
+      setFill(el.firstChild, S.fill, progress(lines, i, pos));
+    }
+  }
+
+  new ResizeObserver(() => {
+    if (sActive >= 0) { fitLine($('track').children[sActive]?.firstChild); centerOn(sActive, true); }
+  }).observe($('scrollbox'));
+  new ResizeObserver(() => { lastIndex = -99; }).observe($('stage'));   // classic: refit on resize
+
+  function progress(lines, i, pos) {
+    const start = lines[i].t;
+    const end = lines[i + 1] ? lines[i + 1].t : start + 4000;
+    return Math.max(0, Math.min(100, ((pos - start) / Math.max(1, end - start)) * 100));
+  }
+
+  // ---------- classic (fixed lines) ----------
+  let classicFor = null;
+  function renderClassic(lines, pos) {
+    setView(false);
+    if (classicFor !== lines) { classicFor = lines; lastIndex = -99; }
+    let i = -1;
+    for (let k = 0; k < lines.length; k++) { if (lines[k].t <= pos) i = k; else break; }
+
+    const cur = curEl();
+    if (i !== lastIndex) {
+      lastIndex = i;
+      for (const { k, el } of lineEls) {
+        if (i === -1) {
+          // before the first line: show ♪ now, upcoming lines after it
+          el.innerHTML = k === 0 ? lineHtml('♪') : (k > 0 && lines[k - 1] ? lineHtml(lines[k - 1].text) : '');
+        } else {
+          const l = lines[i + k];
+          el.innerHTML = l ? lineHtml(l.text, k === 0 ? trFor(lines, i) : '') : '';
+        }
+      }
+      // replay the slide-up animation
+      const st = $('stage');
+      st.classList.remove('anim'); void st.offsetWidth; st.classList.add('anim');
+      if (i >= 0) fitLine(cur.querySelector('.o'));
+      setFill(cur.querySelector('.o'), S.fill && i >= 0, i >= 0 ? progress(lines, i, pos) : 0);
+    }
+    if (i >= 0 && checkFit(cur.querySelector('.o'))) setFill(cur.querySelector('.o'), S.fill, progress(lines, i, pos));
+    if (S.fill && i >= 0) setFill(cur.querySelector('.o'), true, progress(lines, i, pos));
+  }
+
+  // Redraws at the chosen frame rate while lyrics are moving; only a few times a second otherwise.
+  // (The scrolling itself is a CSS animation, so it stays smooth either way.)
+  let lastRender = 0;
+  // The lyrics are drawn by tick(). Normally the browser's animation frames call it; a backup
+  // timer also calls it if those frames ever stall (e.g. right after the window is shown again).
+  let lastTickAt = 0;
+  function frame(now) { requestAnimationFrame(frame); tick(now); }
+  function watchdog() { if (performance.now() - lastTickAt > 150) tick(performance.now()); }
+  function tick(now) {
+    lastTickAt = performance.now();
+    const haveSynced = media && media.active && lyrics && lyrics.status === 'synced';
+    const busy = editing || (haveSynced && media.playing);
+    if (now - lastRender < 1000 / (busy ? perf().fps : 5) - 2) return;
+    lastRender = now;
+
+    let lines, pos;
+    if (editing && (previewDemo || !haveSynced)) {
+      lines = SAMPLE_LINES; pos = Date.now() % SAMPLE_LEN;   // looping demo for the preview
+    } else if (haveSynced) {
+      lines = lyrics.lines; pos = position();
+    } else if (editing) {
+      lines = SAMPLE_LINES; pos = Date.now() % SAMPLE_LEN;   // looping demo for the preview
+    } else {
+      setView(false);
+      const msg = !media || !media.active ? 'Open Spotify and play a song ♪' : ({
+        loading: 'Looking up lyrics…',
+        instrumental: '♪ Instrumental ♪',
+        plain: 'Only unsynced lyrics found for this song',
+        none: 'No lyrics found for this song',
+        error: 'Can’t reach the lyrics server – trying again…',
+      }[lyrics && lyrics.status] || 'Looking up lyrics…');
+      if (lyrics && lyrics.status === 'mismatch') {
+        const d = lyrics.diff, how = `${Math.abs(d)} s ${d > 0 ? 'longer' : 'shorter'}`;
+        const key = 'mm:' + lyrics.key;
+        if (lastIndex !== key) {
+          lastIndex = key; classicFor = null; $('stage').classList.remove('anim');
+          showMessage(`Only found lyrics for a version ${how} – might be out of sync
+            <br><button id="showAnyway" style="margin-top:8px;font-size:13px">Show anyway</button>`);
+        }
+        return;
+      }
+      const key = 'm:' + msg;
+      if (lastIndex !== key) { lastIndex = key; classicFor = null; $('stage').classList.remove('anim'); showMessage(msg); }
+      return;
+    }
+
+    if (S.mode === 'scroll') renderScroll(lines, pos);
+    else renderClassic(lines, pos);
+  }
+
+  showOffset();
+  fillInputs();
+  applySettings();
+  // ---------- settings window: sort the rows into tabs ----------
+  function buildTabs() {
+    const TABS = [['lyrics', 'Lyrics'], ['look', 'Look'], ['viz', 'Visualizer'], ['layouts', 'Layouts']];
+    const LOOK = ['s-font', 's-size', 's-osize', 's-bold', 's-fg', 's-hl', 's-fill', 's-align', 's-autoC', 's-shadow', 's-bg', ''];
+    const grid = document.querySelector('.panel > .grid');
+    const panes = {}, bar = document.createElement('div');
+    bar.className = 'tabbar';
+    for (const [id, name] of TABS) {
+      const pane = document.createElement('div');
+      pane.className = 'grid tabpane';
+      panes[id] = pane;
+      const btn = document.createElement('button');
+      btn.textContent = name; btn.dataset.tab = id;
+      btn.onclick = () => showTab(id);
+      bar.appendChild(btn);
+    }
+    // walk the rows in order: a label + its control, or a fold-out section button + its box
+    const kids = [...grid.children];
+    for (let k = 0; k < kids.length; k++) {
+      const el = kids[k], next = kids[k + 1];
+      let tab;
+      if (el.classList.contains('sect')) {
+        tab = el.dataset.sect === 'presets' ? 'layouts' : 'viz';
+        // sections start open inside their tab
+        next.classList.remove('hidden');
+        el.textContent = '▾ ' + el.textContent.slice(2);
+      } else if (el.tagName === 'LABEL') {
+        tab = LOOK.includes(el.htmlFor || '') ? 'look' : 'lyrics';
+      } else continue;
+      panes[tab].append(el, next);
+      k++;
+    }
+    grid.replaceWith(bar, ...Object.values(panes));
+    showTab(localStorage.getItem('settingsTab') || 'lyrics');
+  }
+  function showTab(id) {
+    document.querySelectorAll('.tabpane').forEach((p, n) => p.classList.toggle('show', ['lyrics', 'look', 'viz', 'layouts'][n] === id));
+    document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('sel', b.dataset.tab === id));
+    localStorage.setItem('settingsTab', id);
+  }
+
+  // click-through lives in the main process (it's not a look setting), so ask it / tell it directly
+  if (IS_SETTINGS) {
+    window.lyricsApi.getLock().then(v => { $('s-lock').checked = !!v; });
+    window.lyricsApi.onLock(v => { $('s-lock').checked = !!v; });
+    $('s-lock').addEventListener('change', e => window.lyricsApi.setLock(e.target.checked));
+    window.lyricsApi.getStartup().then(v => { $('s-startup').checked = !!v; });
+    $('s-startup').addEventListener('change', e => window.lyricsApi.setStartup(e.target.checked));
+  }
+
+  if (IS_SETTINGS) { buildTabs(); buildThaiFonts(); refreshPresets(); }   // settings window
+  else { requestAnimationFrame(frame); setInterval(watchdog, 100); }   // lyrics window: draw lyrics
+</script>
+</body>
+</html>
